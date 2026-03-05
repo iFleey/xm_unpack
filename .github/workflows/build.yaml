@@ -1,0 +1,55 @@
+name: Zig Build
+
+on:
+  push:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Zig on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+          - os: windows-latest
+            arch: x86_64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Show Zig version
+        run: zig version
+
+      - name: Zig test
+        run: zig build test -Doptimize=ReleaseSafe
+
+      - name: Zig build (release)
+        run: zig build -Doptimize=ReleaseFast
+
+      - name: Upload release binary (macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xm_unpack-macOS-${{ matrix.arch }}
+          path: zig-out/bin/xm_unpack
+          retention-days: 3
+
+      - name: Upload release binary (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xm_unpack-windows-${{ matrix.arch }}
+          path: zig-out/bin/xm_unpack.exe
+          retention-days: 3

@@ -1,0 +1,100 @@
+name: Release with Tag
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.runs_on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS-arm64
+            runs_on: macos-15
+            artifact_name: release-macos-arm64
+            package_name: xm_unpack-macos-arm64.tar.gz
+            archive_type: tar
+            build_cmd: zig build -Doptimize=ReleaseFast
+          - name: macOS-x86_64
+            runs_on: macos-15-intel
+            artifact_name: release-macos-x86_64
+            package_name: xm_unpack-macos-x86_64.tar.gz
+            archive_type: tar
+            build_cmd: zig build -Doptimize=ReleaseFast
+          - name: windows-x86_64
+            runs_on: macos-15
+            artifact_name: release-windows-x86_64
+            package_name: xm_unpack-windows-x86_64.zip
+            archive_type: zip
+            build_cmd: zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseFast
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Show Zig version
+        run: zig version
+
+      - name: Build release binary
+        run: ${{ matrix.build_cmd }}
+
+      - name: Package artifact
+        shell: bash
+        env:
+          PACKAGE_NAME: ${{ matrix.package_name }}
+          ARCHIVE_TYPE: ${{ matrix.archive_type }}
+        run: |
+          set -euo pipefail
+          if [[ "$ARCHIVE_TYPE" == "tar" ]]; then
+            tar -czf "$PACKAGE_NAME" -C zig-out/bin xm_unpack
+          else
+            if [[ -f "zig-out/bin/xm_unpack.pdb" ]]; then
+              zip -j "$PACKAGE_NAME" zig-out/bin/xm_unpack.exe zig-out/bin/xm_unpack.pdb
+            else
+              zip -j "$PACKAGE_NAME" zig-out/bin/xm_unpack.exe
+            fi
+          fi
+          mkdir -p dist
+          mv "$PACKAGE_NAME" "dist/$PACKAGE_NAME"
+
+      - name: Upload packaged artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.package_name }}
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Show release files
+        run: find dist -type f | sort
+
+      - name: Create release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/**/*.tar.gz
+            dist/**/*.zip
+          fail_on_unmatched_files: true
